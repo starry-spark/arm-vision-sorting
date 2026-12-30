@@ -45,6 +45,34 @@ print("  Fruit Recognition - Live (English only)")
 print("  Q=Quit  S=Save")
 print("=" * 50)
 
+def build_label(names, probs, threshold):
+    """根据模型输出生成显示文本，返回 (文本, BGR 颜色)。
+
+    置信度不足时不再只显示一个孤零零的 "?"，
+    而是给出它最像的类别并加问号，方便现场判断。
+    """
+    if probs is None:
+        return "No fruit detected", (0, 0, 255)
+
+    top1_idx = probs.top1
+    top1_conf = float(probs.top1conf)
+    top5_idx = probs.top5
+    top5_confs = [float(c) for c in probs.top5conf]
+
+    eng1 = names[top1_idx]
+    eng2 = names[top5_idx[1]] if len(top5_idx) > 1 else ""
+    conf2 = top5_confs[1] if len(top5_confs) > 1 else 0.0
+
+    if top1_conf >= threshold:
+        label = f"{eng1}  {top1_conf:.0%}"
+        if conf2 > 0.15:
+            label += f"  |  {eng2}? {conf2:.0%}"
+        return label, (0, 255, 0)
+
+    # 低于阈值：仍显示倾向类别，用橙色 + 问号表示“不确定”
+    return f"{eng1}?  {top1_conf:.0%}  (low conf)", (0, 165, 255)
+
+
 # ===== 主循环 =====
 frame_count = 0
 label = "Loading..."
@@ -61,30 +89,7 @@ while True:
     # 每2帧推理一次
     if frame_count % 2 == 0:
         results = model(frame, verbose=False)
-        probs = results[0].probs
-
-        if probs is not None:
-            top1_idx = probs.top1
-            top1_conf = float(probs.top1conf)
-            top5_idx = probs.top5
-            top5_confs = [float(c) for c in probs.top5conf]
-
-            # 显示Top-1 + Top-2备选（全是英文，无问号）
-            eng1 = model.names[top1_idx]
-            eng2 = model.names[top5_idx[1]] if len(top5_idx) > 1 else ""
-            conf2 = top5_confs[1] if len(top5_confs) > 1 else 0
-
-            if top1_conf >= CONF_THRESHOLD:
-                label = f"{eng1}  {top1_conf:.0%}"
-                if conf2 > 0.15:
-                    label += f"  |  {eng2}? {conf2:.0%}"
-                color = (0, 255, 0)
-            else:
-                label = f"?  {top1_conf:.0%}"
-                color = (0, 165, 255)
-        else:
-            label = "No fruit detected"
-            color = (0, 0, 255)
+        label, color = build_label(model.names, results[0].probs, CONF_THRESHOLD)
 
     # 显示
     cv2.putText(frame, label, (15, 35),
